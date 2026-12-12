@@ -1733,6 +1733,24 @@ impl Block {
         }
     }
 
+    /// When the block's foreground command started executing, or `None` if it isn't executing.
+    pub fn executing_since(&self) -> Option<Instant> {
+        if self.is_empty_pre_bootstrap_block() {
+            return None;
+        }
+        match self.state {
+            BlockState::Executing => self
+                .header_grid
+                .command_start_time()
+                .or_else(|| self.output_grid.start_time()),
+            BlockState::Background
+            | BlockState::BeforeExecution
+            | BlockState::DoneWithNoExecution
+            | BlockState::DoneWithExecution
+            | BlockState::Static => None,
+        }
+    }
+
     #[cfg(any(test, feature = "test-util"))]
     pub fn set_was_long_running(&mut self, was_long_running: AtomicBool) {
         self.was_long_running = was_long_running;

@@ -467,6 +467,16 @@ define_settings_group!(TabSettings, settings: [
         toml_path: "appearance.tabs.show_indicators_button",
         description: "Whether to show activity indicators on tabs.",
     },
+    show_activity_indicator: ShowTabActivityIndicator {
+        type: bool,
+        default: true,
+        supported_platforms: SupportedPlatforms::ALL,
+        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
+        surface: settings::SettingSurfaces::GUI,
+        private: false,
+        toml_path: "appearance.tabs.show_activity_indicator",
+        description: "Whether to show a spinner on tabs while something in them is working.",
+    },
     show_code_review_button: ShowCodeReviewButton {
         type: bool,
         default: true,
