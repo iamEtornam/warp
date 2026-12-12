@@ -105,9 +105,10 @@ use crate::workspace::WorkspaceAction;
 use crate::workspace::header_toolbar_editor::HeaderToolbarInlineEditor;
 use crate::workspace::tab_settings::{
     DirectoryTabColor, HideTitleBarSearchBarInVerticalTabs, PreserveActiveTabColor,
-    ShowIndicatorsButton, ShowVerticalTabPanelInRestoredWindows, TabCloseButtonPosition,
-    TabSettings, TabSettingsChangedEvent, UseLatestUserPromptAsConversationTitleInTabNames,
-    UseVerticalTabs, WorkspaceDecorationVisibility, canonical_directory_key,
+    ShowIndicatorsButton, ShowTabActivityIndicator, ShowVerticalTabPanelInRestoredWindows,
+    TabCloseButtonPosition, TabSettings, TabSettingsChangedEvent,
+    UseLatestUserPromptAsConversationTitleInTabNames, UseVerticalTabs,
+    WorkspaceDecorationVisibility, canonical_directory_key,
 };
 
 const FONT_SIZE_INPUT_BOX_WIDTH: f32 = 80.;
@@ -319,6 +320,17 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
         ),
     );
 
+    if FeatureFlag::LocalOnlyNoAccount.is_enabled() {
+        toggle_binding_pairs.push(ToggleSettingActionPair::new(
+            "activity indicator on tabs",
+            builder(SettingsAction::AppearancePageToggle(
+                AppearancePageAction::ToggleTabActivityIndicator,
+            )),
+            context,
+            flags::TAB_ACTIVITY_INDICATOR_FLAG,
+        ));
+    }
+
     toggle_binding_pairs.push(
         ToggleSettingActionPair::new(
             "focus follows mouse",
@@ -500,6 +512,7 @@ pub enum AppearancePageAction {
     ToggleMatchNotebookToMonospaceFontSize,
     ToggleMatchAIToTerminalFontFamily,
     ToggleTabIndicators,
+    ToggleTabActivityIndicator,
     ToggleShowCodeReviewButton,
     TogglePreserveActiveTabColor,
     ToggleVerticalTabs,
@@ -683,6 +696,7 @@ impl TypedActionView for AppearanceSettingsPageView {
                 ctx.open_url(url);
             }
             ToggleTabIndicators => self.toggle_tab_indicators(ctx),
+            ToggleTabActivityIndicator => self.toggle_tab_activity_indicator(ctx),
             ToggleShowCodeReviewButton => self.toggle_show_code_review_button(ctx),
             TogglePreserveActiveTabColor => self.toggle_preserve_active_tab_color(ctx),
             ToggleVerticalTabs => self.toggle_vertical_tabs(ctx),
@@ -1525,8 +1539,10 @@ impl AppearanceSettingsPageView {
         ));
 
         let tab_settings = TabSettings::as_ref(ctx);
-        let mut tab_settings_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> =
-            vec![Box::new(TabIndicatorWidget::default())];
+        let mut tab_settings_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> = vec![
+            Box::new(TabIndicatorWidget::default()),
+            Box::new(TabActivityIndicatorWidget::default()),
+        ];
         if FeatureFlag::FullScreenZenMode.is_enabled()
             && tab_settings
                 .workspace_decoration_visibility
@@ -2475,6 +2491,18 @@ impl AppearanceSettingsPageView {
             TelemetryEvent::ToggleTabIndicators { enabled: new_value },
             ctx
         );
+    }
+
+    fn toggle_tab_activity_indicator(&mut self, ctx: &mut ViewContext<Self>) {
+        let tab_settings = TabSettings::handle(ctx);
+        let new_value = !*tab_settings.as_ref(ctx).show_activity_indicator.value();
+        ctx.update_model(&tab_settings, move |tab_settings, ctx| {
+            report_if_error!(
+                tab_settings
+                    .show_activity_indicator
+                    .set_value(new_value, ctx)
+            );
+        });
     }
 
     fn toggle_show_code_review_button(&mut self, ctx: &mut ViewContext<Self>) {
@@ -5211,6 +5239,55 @@ impl SettingsWidget for TabIndicatorWidget {
                 .build()
                 .on_click(move |ctx, _, _| {
                     ctx.dispatch_typed_action(AppearancePageAction::ToggleTabIndicators);
+                })
+                .finish(),
+            None,
+        )
+    }
+}
+
+#[derive(Default)]
+struct TabActivityIndicatorWidget {
+    switch_state: SwitchStateHandle,
+}
+
+impl SettingsWidget for TabActivityIndicatorWidget {
+    type View = AppearanceSettingsPageView;
+
+    fn search_terms(&self) -> &str {
+        "tab activity indicator spinner loading busy agent running"
+    }
+
+    fn should_render(&self, _app: &AppContext) -> bool {
+        FeatureFlag::LocalOnlyNoAccount.is_enabled()
+    }
+
+    fn render(
+        &self,
+        view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let tab_settings = TabSettings::as_ref(app);
+
+        render_body_item::<AppearancePageAction>(
+            "Show activity indicator on tabs".into(),
+            None,
+            LocalOnlyIconState::for_setting(
+                ShowTabActivityIndicator::storage_key(),
+                ShowTabActivityIndicator::sync_to_cloud(),
+                &mut view.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            ToggleState::Enabled,
+            appearance,
+            appearance
+                .ui_builder()
+                .switch(self.switch_state.clone())
+                .check(*tab_settings.show_activity_indicator)
+                .build()
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(AppearancePageAction::ToggleTabActivityIndicator);
                 })
                 .finish(),
             None,

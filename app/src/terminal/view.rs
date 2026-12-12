@@ -9625,6 +9625,16 @@ impl TerminalView {
             && !model.is_read_only()
     }
 
+    /// Start of the foreground command, or `None` when idle, read-only, or showing a full-screen
+    /// (alt-screen) app such as vim or less, which sits waiting on the user rather than working.
+    pub fn running_command_started_at(&self) -> Option<Instant> {
+        let model = self.model.lock();
+        if model.is_read_only() || model.is_alt_screen_active() {
+            return None;
+        }
+        model.block_list().active_block().executing_since()
+    }
+
     /// If ctrl-r was pressed at an idle prompt on a session using fzf or atuin, hands the keypress
     /// off to that plugin instead of opening Warp's own command search.
     ///

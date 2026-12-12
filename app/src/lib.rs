@@ -76,6 +76,7 @@ mod shell_indicator;
 mod suggestions;
 mod system;
 mod tab;
+mod tab_activity;
 #[cfg(test)]
 mod test_util;
 mod throttle;

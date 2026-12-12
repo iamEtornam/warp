@@ -64,6 +64,7 @@ use crate::tab::{
     SelectedTabColor, TAB_INDICATOR_SYNCED_COLOR, TabData, reveals_tab_shortcut_hints,
     tab_activate_binding_name, tab_position_id,
 };
+use crate::tab_activity::{TabActivitySource, render_tab_activity_indicator};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::view::TerminalViewState;
@@ -103,6 +104,8 @@ const GROUP_ACTION_BUTTON_ICON_SIZE: f32 = 12.;
 const TAB_GROUP_HEADER_ACTION_ICON_SIZE: f32 = 14.;
 const PIN_INDICATOR_ICON_SIZE: f32 = 16.;
 const PIN_INDICATOR_CORNER_INSET: f32 = 6.;
+/// Space between a row's content and its trailing activity indicator.
+const VTAB_ACTIVITY_INDICATOR_GAP: f32 = 6.;
 const GROUP_ACTION_BUTTON_PADDING: f32 = 2.;
 const GROUP_ACTION_BUTTON_GAP: f32 = 2.;
 const ROW_CORNER_RADIUS: f32 = 4.;
@@ -413,7 +416,18 @@ fn render_pane_row_element(
         is_pinned,
         container_is_hovered,
         shortcut_hint_binding_name: _,
+        activity,
     } = props;
+    let content =
+        match render_tab_activity_indicator(&activity, theme, VTAB_ACTIVITY_INDICATOR_GAP, 0.) {
+            Some(indicator) => Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_child(Shrinkable::new(1., content).finish())
+                .with_child(indicator)
+                .finish(),
+            None => content,
+        };
     let is_selected = is_active_tab && is_focused;
     let show_pin = FeatureFlag::PinnedTabs.is_enabled() && is_pinned && !container_is_hovered;
     let mut row = Hoverable::new(mouse_state, move |state| {
@@ -859,6 +873,9 @@ struct PaneProps<'a> {
     /// The pin icon is hidden when a tab is hovered.
     container_is_hovered: bool,
     shortcut_hint_binding_name: Option<&'static str>,
+    /// What the row's trailing activity indicator shows: the pane's own activity in Panes view,
+    /// otherwise the whole tab's.
+    activity: TabActivitySource,
 }
 
 struct PaneRowState {
@@ -3952,6 +3969,28 @@ impl<'a> PaneProps<'a> {
         let pane_configuration = display_pane.pane_configuration();
         let pane_configuration = pane_configuration.as_ref(app);
         let typed = pane_group.resolve_pane_type(display_pane_id, app);
+        let activity = match display_granularity {
+            VerticalTabsDisplayGranularity::Panes => match &typed {
+                TypedPane::Terminal(terminal_pane) => {
+                    TabActivitySource::for_terminal_view(terminal_pane.terminal_view(app), app)
+                }
+                TypedPane::Code(_)
+                | TypedPane::CodeDiff
+                | TypedPane::File
+                | TypedPane::Notebook { .. }
+                | TypedPane::Workflow { .. }
+                | TypedPane::Settings
+                | TypedPane::EnvVarCollection
+                | TypedPane::EnvironmentManagement
+                | TypedPane::AIFact
+                | TypedPane::AIDocument
+                | TypedPane::ExecutionProfileEditor
+                | TypedPane::Other => TabActivitySource::default(),
+            },
+            VerticalTabsDisplayGranularity::Tabs => {
+                TabActivitySource::for_pane_group(pane_group, app)
+            }
+        };
         let (display_title, display_subtitle) = pane_display_title_and_subtitle(
             &typed,
             pane_configuration.title().trim(),
@@ -3993,6 +4032,7 @@ impl<'a> PaneProps<'a> {
             is_pinned,
             container_is_hovered,
             shortcut_hint_binding_name,
+            activity,
         })
     }
 

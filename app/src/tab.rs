@@ -42,6 +42,7 @@ use crate::menu::{MenuAction, MenuItem, MenuItemFields};
 use crate::pane_group::pane::IPaneType;
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::shell_indicator::ShellIndicatorType;
+use crate::tab_activity::{TabActivitySource, render_tab_activity_indicator};
 use crate::terminal::cli_agent::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::shared_session::SharedSessionStatus;
@@ -276,6 +277,8 @@ pub(crate) const COMPACT_TAB_WIDTH_THRESHOLD: f32 = 42.0;
 const TAB_CLOSE_BUTTON_HORIZONTAL_INSET: f32 = 2.0;
 // Padding on each side of a pinned tab, reserving the pin's footprint so the title clips before it.
 const TAB_PINNED_CONTENT_HORIZONTAL_PADDING: f32 = 26.0;
+/// Space between the tab title and the trailing activity indicator.
+const TAB_ACTIVITY_INDICATOR_GAP: f32 = 6.0;
 // Width below which a pinned tab/group header drops its idle pin (shared so both
 // vanish together), early enough that the pin never overlaps the centered title/icon.
 pub(crate) const TAB_PIN_VANISH_THRESHOLD: f32 = 70.0;
@@ -1184,6 +1187,7 @@ pub struct TabComponent<'a> {
     shortcut_hint_label: Option<String>,
     /// Leading icon tile; `Some` only when pill tab styling is enabled.
     leading_icon: Option<TabLeadingIcon>,
+    activity: TabActivitySource,
 }
 
 /// Structure that holds TabComponent styles.
@@ -1360,6 +1364,7 @@ impl<'a> TabComponent<'a> {
             is_in_multi_tab_selection: false,
             shortcut_hint_label,
             leading_icon,
+            activity: TabActivitySource::for_pane_group(tab.pane_group.as_ref(ctx), ctx),
         }
     }
 
@@ -2068,6 +2073,25 @@ impl<'a> TabComponent<'a> {
             );
             if let Some(hint) = self.render_shortcut_hint() {
                 flex_row.add_child(hint);
+            }
+            // The hovered close button overlays the trailing edge, so keep the indicator clear of
+            // it. Pinned tabs already reserve that space for the pin.
+            let close_button_overlays_trailing_edge = is_hovered
+                && !reserve_pin_space
+                && !(FeatureFlag::TabCloseButtonOnLeft.is_enabled()
+                    && matches!(self.close_button_position, TabCloseButtonPosition::Left));
+            let activity_trailing_gap = if close_button_overlays_trailing_edge {
+                TAB_CLOSE_BUTTON_WIDTH
+            } else {
+                0.
+            };
+            if let Some(activity) = render_tab_activity_indicator(
+                &self.activity,
+                self.appearance.theme(),
+                TAB_ACTIVITY_INDICATOR_GAP,
+                activity_trailing_gap,
+            ) {
+                flex_row.add_child(activity);
             }
             // Equal padding on both sides so the title stays centered; the pin
             // vanishes before it can reach the title.
