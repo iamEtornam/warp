@@ -73,8 +73,8 @@ use crate::workspace::view::{
     TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME, TOGGLE_IMIRROR_PANEL_BINDING_NAME,
     TOGGLE_LINEAR_PANEL_BINDING_NAME, TOGGLE_NOTIFICATION_MAILBOX_BINDING_NAME,
     TOGGLE_PROJECT_EXPLORER_BINDING_NAME, TOGGLE_RIGHT_PANEL_BINDING_NAME,
-    TOGGLE_TAB_CONFIGS_MENU_BINDING_NAME, TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME,
-    TOGGLE_WARP_DRIVE_BINDING_NAME,
+    TOGGLE_SESSION_HISTORY_BINDING_NAME, TOGGLE_TAB_CONFIGS_MENU_BINDING_NAME,
+    TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
 };
 
 pub fn init(app: &mut AppContext) {
@@ -88,6 +88,7 @@ pub fn init(app: &mut AppContext) {
     lightbox_view::init(app);
     rewind_confirmation_dialog::init(app);
     delete_conversation_confirmation_dialog::init(app);
+    view::session_history::SessionHistoryView::init(app);
     crate::tab_configs::remove_confirmation_dialog::init(app);
     hoa_onboarding::init(app);
     tab_configs::session_config_modal::init(app);
@@ -808,6 +809,34 @@ pub fn init(app: &mut AppContext) {
             WorkspaceAction::ToggleLinearPanel,
         )
         .with_enabled(HeaderToolbarItemKind::is_linear_supported)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            TOGGLE_SESSION_HISTORY_BINDING_NAME,
+            BindingDescription::new("Toggle session history"),
+            WorkspaceAction::ToggleSessionHistory,
+        )
+        .with_enabled(HeaderToolbarItemKind::is_session_history_supported)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:toggle_session_history_show_archived",
+            BindingDescription::new("Toggle showing archived sessions in session history"),
+            WorkspaceAction::ToggleSessionHistoryShowArchived,
+        )
+        .with_enabled(HeaderToolbarItemKind::is_session_history_supported)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:toggle_session_history_idle_in_working",
+            BindingDescription::new("Toggle idle running sessions in Working in session history"),
+            WorkspaceAction::ToggleSessionHistoryIdleInWorking,
+        )
+        .with_enabled(HeaderToolbarItemKind::is_session_history_supported)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:toggle_session_history_group_by_project",
+            BindingDescription::new("Toggle grouping by project in session history"),
+            WorkspaceAction::ToggleSessionHistoryGroupByProject,
+        )
+        .with_enabled(HeaderToolbarItemKind::is_session_history_supported)
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
             TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME,

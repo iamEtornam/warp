@@ -2385,6 +2385,9 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| RestoredAgentConversations::new());
     ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
     ctx.add_singleton_model(|_| terminal::agent_handoff::AgentHandoffModel::new());
+    if terminal::agent_handoff::is_enabled() {
+        ctx.add_singleton_model(workspace::view::session_history::model::SessionHistoryModel::new);
+    }
     // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
     ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
     ctx.add_singleton_model(AgentNotificationsModel::new);

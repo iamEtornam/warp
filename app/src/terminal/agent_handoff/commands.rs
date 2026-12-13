@@ -26,7 +26,7 @@ pub fn launch_command(agent: HandoffAgent, session_id: Option<&str>) -> String {
 }
 
 /// Only ids that need no shell quoting are typed into the shell.
-fn is_safe_session_id(id: &str) -> bool {
+pub(crate) fn is_safe_session_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id

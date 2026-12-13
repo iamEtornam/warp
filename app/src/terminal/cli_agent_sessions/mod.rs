@@ -433,6 +433,10 @@ impl CLIAgentSessionsModel {
         self.sessions.get(&terminal_view_id)
     }
 
+    pub fn sessions(&self) -> impl Iterator<Item = (EntityId, &CLIAgentSession)> {
+        self.sessions.iter().map(|(id, session)| (*id, session))
+    }
+
     /// Returns `true` if the rich input editor is currently open for this terminal.
     pub fn is_input_open(&self, terminal_view_id: EntityId) -> bool {
         self.sessions
