@@ -74,6 +74,23 @@ impl Component {
     }
 }
 
+/// Whether `component`'s program resolves on `interactive_path`, or on the fallback `PATH` when
+/// the interactive shell's isn't known.
+pub fn is_installed(component: Component, interactive_path: Option<String>) -> bool {
+    system::ProbeEnv::new(interactive_path)
+        .resolve(component.program())
+        .is_some()
+}
+
+/// The path of `program` on `interactive_path`, or on the fallback `PATH` when the interactive
+/// shell's isn't known.
+pub fn resolve_program(
+    program: &str,
+    interactive_path: Option<String>,
+) -> Option<std::path::PathBuf> {
+    system::ProbeEnv::new(interactive_path).resolve(program)
+}
+
 /// An argv-only command; `program` is looked up on the interactive shell's `PATH`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateCommand {

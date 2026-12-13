@@ -71,6 +71,8 @@ pub struct CLIAgentSessionContext {
     pub cwd: Option<String>,
     pub project: Option<String>,
     pub session_id: Option<String>,
+    /// The agent's own session log, when its hooks report one.
+    pub transcript_path: Option<String>,
     pub tool_name: Option<String>,
     pub tool_input_preview: Option<String>,
     pub summary: Option<String>,
@@ -119,6 +121,8 @@ pub enum CLIAgentInputEntrypoint {
     AutoShow,
     /// Rich input was opened to mirror a shared-session participant's state.
     SharedSessionSync,
+    /// Opened with the handoff prompt after switching agents.
+    AgentHandoff,
 }
 
 impl CLIAgentSessionContext {
@@ -230,6 +234,11 @@ impl CLIAgentSession {
             .session_id
             .clone()
             .or(self.session_context.session_id.take());
+        self.session_context.transcript_path = event
+            .payload
+            .transcript_path
+            .clone()
+            .or(self.session_context.transcript_path.take());
 
         let new_status = match &event.event {
             CLIAgentEventType::PromptSubmit => {

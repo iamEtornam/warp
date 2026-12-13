@@ -11,6 +11,7 @@ use crate::ai::agent::ImageContext;
 use crate::ai::blocklist::agent_view::agent_input_footer::{
     AgentInputFooter, AgentInputFooterEvent,
 };
+use crate::terminal::agent_handoff::AgentSwitchRequest;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputEntrypoint, CLIAgentSessionsModel};
 use crate::terminal::shared_session::{
     SharedSessionActionSource, SharedSessionScrollbackType, SharedSessionSource,
@@ -275,6 +276,9 @@ impl TerminalView {
             }
             UseAgentToolbarEvent::HideRichInput => {
                 self.close_cli_agent_rich_input_and_disable_auto_toggle(ctx);
+            }
+            UseAgentToolbarEvent::AgentSwitch(request) => {
+                self.handle_agent_switch_request(*request, ctx);
             }
             UseAgentToolbarEvent::Warpify => {
                 self.hide_use_agent_footer_in_blocklist(ctx);
@@ -1285,6 +1289,9 @@ impl UseAgentToolbar {
             AgentInputFooterEvent::HideRichInput => {
                 ctx.emit(UseAgentToolbarEvent::HideRichInput);
             }
+            AgentInputFooterEvent::AgentSwitch(request) => {
+                ctx.emit(UseAgentToolbarEvent::AgentSwitch(*request));
+            }
             // Non-CLI events are handled by Input's subscription, not here.
             _ => {}
         }
@@ -1389,6 +1396,7 @@ pub enum UseAgentToolbarEvent {
     Warpify,
     /// User chose to use the agent.
     UseAgent,
+    AgentSwitch(AgentSwitchRequest),
 }
 
 impl Entity for UseAgentToolbar {

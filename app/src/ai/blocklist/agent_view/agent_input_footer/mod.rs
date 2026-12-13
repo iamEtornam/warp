@@ -1,3 +1,4 @@
+mod agent_switcher;
 pub(super) mod chips;
 pub mod editor;
 mod environment_selector;
@@ -11,6 +12,7 @@ use std::sync::Arc;
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+use agent_switcher::AgentSwitcher;
 use ai::document::{AIDocumentId, AIDocumentVersion};
 use chrono::{DateTime, Local};
 use parking_lot::FairMutex;
@@ -87,6 +89,8 @@ use crate::settings::{
     PrivacySettingsChangedEvent,
 };
 use crate::settings_view::SettingsSection;
+use crate::terminal::agent_handoff::remote_control::{self, CodexRemoteControlAction};
+use crate::terminal::agent_handoff::{self, AgentSwitchRequest};
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::{
     CliAgentPluginManager, PluginInstallError, PluginModalKind, compare_versions,
@@ -274,6 +278,12 @@ pub struct AgentInputFooter {
     menu_positioning_provider: Arc<dyn MenuPositioningProvider>,
     usage_popover: ViewHandle<UsagePopoverView>,
     usage_popover_open: bool,
+    /// Replaces the CLI agent icon when agent switching is enabled.
+    agent_switcher: Option<ViewHandle<AgentSwitcher>>,
+    /// Whether Codex's remote control daemon is running (local-only builds).
+    codex_remote_control_on: bool,
+    codex_remote_control_busy: bool,
+    codex_remote_control_polling: bool,
 }
 
 impl AgentInputFooter {
@@ -588,6 +598,18 @@ impl AgentInputFooter {
             move |me, _, event, ctx| {
                 if event.terminal_view_id() != terminal_view_id {
                     return;
+                }
+
+                if agent_handoff::is_enabled()
+                    && matches!(
+                        event,
+                        CLIAgentSessionsModelEvent::Started { .. }
+                            | CLIAgentSessionsModelEvent::Ended { .. }
+                    )
+                {
+                    me.sync_remote_control_button(ctx);
+                    me.refresh_codex_remote_control(ctx);
+                    me.ensure_codex_remote_control_polling(ctx);
                 }
 
                 // Reset the debounce when a session ends so the next
@@ -964,7 +986,21 @@ impl AgentInputFooter {
             None
         };
 
+        let agent_switcher = agent_handoff::is_enabled().then(|| {
+            let switcher = ctx.add_typed_action_view(|ctx| {
+                AgentSwitcher::new(terminal_view_id, terminal_model.clone(), ctx)
+            });
+            ctx.subscribe_to_view(&switcher, |_, _, request, ctx| {
+                ctx.emit(AgentInputFooterEvent::AgentSwitch(*request));
+            });
+            switcher
+        });
+
         let mut me = Self {
+            agent_switcher,
+            codex_remote_control_on: false,
+            codex_remote_control_busy: false,
+            codex_remote_control_polling: false,
             terminal_view_id,
             ambient_agent_view_model: None,
             nld_button,
@@ -1013,6 +1049,10 @@ impl AgentInputFooter {
         };
         me.sync_fast_forward_button(ctx);
         me.sync_remote_control_button(ctx);
+        if agent_handoff::is_enabled() {
+            me.refresh_codex_remote_control(ctx);
+            me.ensure_codex_remote_control_polling(ctx);
+        }
         me.update_context_window_button(ctx);
         me.update_usage_button(ctx);
         me.update_display_chips(&prompt, ctx);
@@ -1620,6 +1660,11 @@ impl AgentInputFooter {
                 if is_conversation_transcript_context {
                     return None;
                 }
+                if agent_handoff::is_enabled() {
+                    return self
+                        .local_remote_control_agent(app)
+                        .map(|_| ChildView::new(&self.start_remote_control_button).finish());
+                }
                 let enabled = FeatureFlag::CreatingSharedSessions.is_enabled()
                     && FeatureFlag::HOARemoteControl.is_enabled()
                     && ContextFlag::CreateSharedSession.is_enabled();
@@ -1719,7 +1764,9 @@ impl AgentInputFooter {
             .with_spacing(4.);
 
         // CLI agent brand icon is always rendered (not configurable).
-        if let Some(agent) = self.cli_agent(app)
+        if let Some(switcher) = &self.agent_switcher {
+            left_buttons.add_child(ChildView::new(switcher).finish());
+        } else if let Some(agent) = self.cli_agent(app)
             && let Some(icon) = agent.icon()
         {
             let icon_color = agent
@@ -2173,6 +2220,10 @@ impl AgentInputFooter {
     /// user is anonymous or logged out, since session sharing requires a
     /// real account.
     fn sync_remote_control_button(&self, ctx: &mut ViewContext<Self>) {
+        if agent_handoff::is_enabled() {
+            self.sync_local_remote_control_button(ctx);
+            return;
+        }
         let login_required = AuthStateProvider::as_ref(ctx)
             .get()
             .is_anonymous_or_logged_out();
@@ -2185,6 +2236,135 @@ impl AgentInputFooter {
             button.set_disabled(login_required, ctx);
             button.set_tooltip(Some(tooltip), ctx);
         });
+    }
+
+    /// The agent whose own remote control the chip drives, if it has one.
+    fn local_remote_control_agent(&self, app: &AppContext) -> Option<CLIAgent> {
+        self.cli_agent(app)
+            .filter(|agent| matches!(agent, CLIAgent::Claude | CLIAgent::Codex))
+    }
+
+    fn sync_local_remote_control_button(&self, ctx: &mut ViewContext<Self>) {
+        let (label, tooltip, disabled) = match self.local_remote_control_agent(ctx) {
+            Some(CLIAgent::Codex) => {
+                if self.codex_remote_control_busy {
+                    ("Remote control…", None, true)
+                } else if self.codex_remote_control_on {
+                    (
+                        "Remote control: on",
+                        Some("Stop Codex remote control (codex remote-control stop)"),
+                        false,
+                    )
+                } else {
+                    (
+                        "Remote control: off",
+                        Some(
+                            "Start Codex remote control for your account on this Mac \
+                             (codex remote-control start)",
+                        ),
+                        false,
+                    )
+                }
+            }
+            Some(_) | None => (
+                "/remote-control",
+                Some("Turn on Remote Control for this Claude session"),
+                false,
+            ),
+        };
+        self.start_remote_control_button.update(ctx, |button, ctx| {
+            button.set_label(label, ctx);
+            button.set_disabled(disabled, ctx);
+            button.set_tooltip(tooltip, ctx);
+        });
+        ctx.notify();
+    }
+
+    fn handle_local_remote_control_click(&mut self, ctx: &mut ViewContext<Self>) {
+        match self.local_remote_control_agent(ctx) {
+            Some(CLIAgent::Claude) => {
+                ctx.emit(AgentInputFooterEvent::WriteToPty(
+                    remote_control::CLAUDE_REMOTE_CONTROL_COMMAND.to_owned(),
+                ));
+                ctx.spawn(Timer::after(remote_control::ENTER_DELAY), |_, _, ctx| {
+                    ctx.emit(AgentInputFooterEvent::WriteToPty("\r".to_owned()));
+                });
+            }
+            Some(CLIAgent::Codex) => self.toggle_codex_remote_control(ctx),
+            Some(_) | None => {}
+        }
+    }
+
+    fn toggle_codex_remote_control(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.codex_remote_control_busy {
+            return;
+        }
+        let action = if self.codex_remote_control_on {
+            CodexRemoteControlAction::Stop
+        } else {
+            CodexRemoteControlAction::Start
+        };
+        self.codex_remote_control_busy = true;
+        self.sync_local_remote_control_button(ctx);
+        let path_future = LocalShellState::interactive_path_env_var(ctx);
+        ctx.spawn(
+            async move {
+                let interactive_path = path_future.await;
+                remote_control::run_codex_remote_control(action, interactive_path).await
+            },
+            |me, result, ctx| {
+                me.codex_remote_control_busy = false;
+                if let Err(message) = result {
+                    let window_id = ctx.window_id();
+                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                        toast_stack.add_ephemeral_toast(
+                            DismissibleToast::error(message),
+                            window_id,
+                            ctx,
+                        );
+                    });
+                }
+                me.refresh_codex_remote_control(ctx);
+                me.sync_local_remote_control_button(ctx);
+            },
+        );
+    }
+
+    fn refresh_codex_remote_control(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(
+            async { remote_control::is_codex_daemon_running() },
+            |me, running, ctx| {
+                me.codex_remote_control_on = running;
+                me.sync_local_remote_control_button(ctx);
+            },
+        );
+    }
+
+    /// Re-reads the daemon state on a timer for as long as a Codex session is active here.
+    fn ensure_codex_remote_control_polling(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.codex_remote_control_polling || !self.is_codex_session(ctx) {
+            return;
+        }
+        self.codex_remote_control_polling = true;
+        self.schedule_codex_remote_control_poll(ctx);
+    }
+
+    fn schedule_codex_remote_control_poll(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(
+            Timer::after(remote_control::CODEX_POLL_INTERVAL),
+            |me, _, ctx| {
+                if !me.is_codex_session(ctx) {
+                    me.codex_remote_control_polling = false;
+                    return;
+                }
+                me.refresh_codex_remote_control(ctx);
+                me.schedule_codex_remote_control_poll(ctx);
+            },
+        );
+    }
+
+    fn is_codex_session(&self, app: &AppContext) -> bool {
+        matches!(self.cli_agent(app), Some(CLIAgent::Codex))
     }
 
     fn update_context_window_button(&mut self, ctx: &mut ViewContext<Self>) {
@@ -2852,7 +3032,11 @@ impl TypedActionView for AgentInputFooter {
                 ctx.notify();
             }
             AgentInputFooterAction::StartRemoteControl => {
-                ctx.emit(AgentInputFooterEvent::StartRemoteControl);
+                if agent_handoff::is_enabled() {
+                    self.handle_local_remote_control_click(ctx);
+                } else {
+                    ctx.emit(AgentInputFooterEvent::StartRemoteControl);
+                }
             }
             AgentInputFooterAction::StopRemoteControl => {
                 ctx.emit(AgentInputFooterEvent::StopRemoteControl);
@@ -2948,6 +3132,7 @@ pub enum AgentInputFooterEvent {
     /// source conversation with content) or activates `&` compose mode
     /// (preserving any in-flight prompt).
     HandoffChipClicked,
+    AgentSwitch(AgentSwitchRequest),
 }
 
 impl Entity for AgentInputFooter {

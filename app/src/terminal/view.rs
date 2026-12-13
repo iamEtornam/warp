@@ -1,4 +1,5 @@
 mod action;
+mod agent_handoff;
 mod agent_image_previews;
 mod agent_view;
 pub mod ambient_agent;
@@ -4565,6 +4566,7 @@ impl TerminalView {
             terminal_view.wire_ambient_agent_view_model(ambient_agent_view_model, ctx);
         }
         terminal_view.register_subscriptions_for_use_agent_footer(ctx);
+        terminal_view.register_agent_handoff_subscriptions(ctx);
 
         // Forward RemoteServerManager setup events into the terminal event stream
         // so the ModelEventDispatcher can gate session initialization on them.
@@ -27859,6 +27861,7 @@ impl TypedActionView for TerminalView {
             | CyclePreviousOrchestrationChildAgent
             | CycleNextOrchestrationChildAgent
             | ToggleCLIAgentRichInput
+            | SwitchCLIAgent
             | ToggleSessionRecording
             | Osc52AllowBlockedClipboardOperation => Empty,
         }
@@ -29015,6 +29018,7 @@ impl TypedActionView for TerminalView {
                     self.open_cli_agent_rich_input(CLIAgentInputEntrypoint::CtrlG, ctx);
                 }
             }
+            SwitchCLIAgent => self.switch_to_other_cli_agent(ctx),
             Osc52AllowBlockedClipboardOperation => {
                 use crate::terminal::settings::Osc52ClipboardAccess;
                 if let Some(blocked_type) = self.osc52_clipboard_blocked_type {
@@ -29663,6 +29667,12 @@ impl View for TerminalView {
 
         if let Some(session) = CLIAgentSessionsModel::as_ref(app).session(self.view_id) {
             context.set.insert(init::CLI_AGENT_SESSION_ACTIVE_KEY);
+            if crate::terminal::agent_handoff::is_enabled()
+                && crate::terminal::agent_handoff::HandoffAgent::from_cli_agent(session.agent)
+                    .is_some()
+            {
+                context.set.insert(init::CLI_AGENT_SWITCH_AVAILABLE_KEY);
+            }
             if session.agent.supports_cli_agent_footer()
                 && *AISettings::as_ref(app).should_render_cli_agent_footer
             {

@@ -21268,14 +21268,51 @@ impl Workspace {
     }
 
     fn render_imirror_button(&self, appearance: &Appearance, ctx: &AppContext) -> Box<dyn Element> {
+        let installed = imirror::is_installed();
         let icon = Image::new(
             AssetSource::Bundled {
                 path: "bundled/png/imirror.png",
             },
             CacheOption::BySize,
         )
+        .with_opacity(if installed { 1. } else { 0.35 })
         .finish();
-        self.render_mode_panel_button(RightPanelMode::IMirror, icon, appearance, ctx)
+        if installed {
+            self.render_mode_panel_button(RightPanelMode::IMirror, icon, appearance, ctx)
+        } else {
+            self.render_unavailable_panel_button(icon, "iMirror is not installed", appearance)
+        }
+    }
+
+    /// A dimmed, non-clickable toolbar button whose tooltip says why it is unavailable.
+    fn render_unavailable_panel_button(
+        &self,
+        icon: Box<dyn Element>,
+        reason: &str,
+        appearance: &Appearance,
+    ) -> Box<dyn Element> {
+        let icon = ConstrainedBox::new(icon)
+            .with_width(16.)
+            .with_height(16.)
+            .finish();
+        let styles = UiComponentStyles {
+            height: Some(24.),
+            border_radius: Some(CornerRadius::with_all(Radius::Pixels(4.))),
+            border_width: Some(0.),
+            padding: Some(Coords::uniform(4.)),
+            ..Default::default()
+        };
+        let hoverable = Button::new(
+            self.mouse_states.imirror_icon.clone(),
+            styles,
+            Some(styles),
+            Some(styles),
+            None,
+        )
+        .with_custom_label(icon)
+        .with_tooltip(self.render_tab_bar_icon_button_tooltip(appearance, reason.to_string(), None))
+        .build();
+        Container::new(Align::new(hoverable.finish()).finish()).finish()
     }
 
     fn render_ai_stats_button(

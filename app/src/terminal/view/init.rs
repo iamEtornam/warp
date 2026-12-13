@@ -56,6 +56,8 @@ pub const CAN_FORK_FROM_LAST_KNOWN_GOOD_STATE_KEY: &str = "CanForkFromLastKnownG
 pub const INPUT_BOX_VISIBLE_KEY: &str = "InputVisible";
 pub const KEYBOARD_PROTOCOL_ENABLED_KEY: &str = "KeyboardProtocolEnabled";
 pub const CLI_AGENT_SESSION_ACTIVE_KEY: &str = "CLIAgentSessionActive";
+/// Set while Claude Code or Codex runs in a pane that can switch between them.
+pub const CLI_AGENT_SWITCH_AVAILABLE_KEY: &str = "CLIAgentSwitchAvailable";
 /// Shared-session availability for attach-file, including FileAttach's cloud-viewer exception.
 pub const CAN_ATTACH_FILE_KEY: &str = "CanAttachFile";
 pub const ROOT_CLOUD_MODE_PANE_KEY: &str = "RootCloudModePane";
@@ -323,6 +325,14 @@ pub fn init(app: &mut AppContext) {
             // cases where the active block is no longer long-running and focus is
             // not on the editor — see #9916).
             | (id!("Terminal") & !id!("IMEOpen") & id!(flags::CLI_AGENT_RICH_INPUT_OPEN)),
+        ),
+        EditableBinding::new(
+            "terminal:switch_cli_agent",
+            "Switch agent: Claude Code / Codex",
+            TerminalAction::SwitchCLIAgent,
+        )
+        .with_context_predicate(
+            id!("Terminal") & !id!("IMEOpen") & id!(CLI_AGENT_SWITCH_AVAILABLE_KEY),
         ),
         EditableBinding::new(
             "terminal:warpify_subshell",
