@@ -34,6 +34,7 @@ pub enum HeaderToolbarItemKind {
     IMirror,
     AiStats,
     Linear,
+    SessionHistory,
 }
 
 impl HeaderToolbarItemKind {
@@ -47,6 +48,7 @@ impl HeaderToolbarItemKind {
             Self::IMirror => "iMirror",
             Self::AiStats => "AI stats",
             Self::Linear => "Linear",
+            Self::SessionHistory => "Sessions",
         }
     }
 
@@ -60,6 +62,7 @@ impl HeaderToolbarItemKind {
             Self::IMirror => Icon::Phone01,
             Self::AiStats => Icon::BarChart,
             Self::Linear => Icon::LinearIssues,
+            Self::SessionHistory => Icon::Eye,
         }
     }
 
@@ -87,6 +90,7 @@ impl HeaderToolbarItemKind {
             Self::IMirror => Self::is_imirror_supported(),
             Self::AiStats => Self::is_ai_stats_supported(),
             Self::Linear => Self::is_linear_supported(),
+            Self::SessionHistory => Self::is_session_history_supported(),
         }
     }
 
@@ -103,6 +107,12 @@ impl HeaderToolbarItemKind {
     /// The Linear panel signs in with the user's own OAuth app and ships only in the personal
     /// local-only build.
     pub fn is_linear_supported() -> bool {
+        cfg!(target_os = "macos") && FeatureFlag::LocalOnlyNoAccount.is_enabled()
+    }
+
+    /// Session history reads local Claude Code and Codex logs and ships only in the personal
+    /// local-only build.
+    pub fn is_session_history_supported() -> bool {
         cfg!(target_os = "macos") && FeatureFlag::LocalOnlyNoAccount.is_enabled()
     }
 
@@ -141,7 +151,12 @@ impl HeaderToolbarItemKind {
     }
 
     pub fn default_right() -> Vec<Self> {
-        vec![Self::CodeReview, Self::NotificationsMailbox]
+        let mut items = vec![Self::CodeReview];
+        if Self::is_session_history_supported() {
+            items.push(Self::SessionHistory);
+        }
+        items.push(Self::NotificationsMailbox);
+        items
     }
 
     /// All toolbar item variants (availability filtering is done at the call site).
@@ -155,6 +170,7 @@ impl HeaderToolbarItemKind {
             Self::IMirror,
             Self::AiStats,
             Self::Linear,
+            Self::SessionHistory,
         ]
     }
 }

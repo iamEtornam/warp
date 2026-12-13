@@ -6,6 +6,7 @@ use warpui::SingletonEntity;
 use super::editor::AgentToolbarEditorMode;
 use crate::context_chips::{ContextChipKind, agent_footer_available_chips, available_chips};
 use crate::settings::{AISettings, CodeSettings};
+use crate::terminal::agent_handoff;
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
@@ -294,13 +295,14 @@ impl AgentToolbarItemKind {
 
     /// Default left-side items for the CLI agent footer.
     pub fn cli_default_left() -> Vec<Self> {
-        let mut items = vec![
-            Self::FileAttach,
-            Self::VoiceInput,
-            Self::ContextChip(ContextChipKind::GitDiffStats),
-        ];
-        if FeatureFlag::CreatingSharedSessions.is_enabled()
-            && FeatureFlag::HOARemoteControl.is_enabled()
+        let local_only = agent_handoff::is_enabled();
+        let mut items = vec![Self::FileAttach, Self::VoiceInput];
+        if !local_only {
+            items.push(Self::ContextChip(ContextChipKind::GitDiffStats));
+        }
+        if local_only
+            || (FeatureFlag::CreatingSharedSessions.is_enabled()
+                && FeatureFlag::HOARemoteControl.is_enabled())
         {
             items.push(Self::ShareSession);
         }
@@ -333,8 +335,9 @@ impl AgentToolbarItemKind {
             Self::VoiceInput,
             Self::Settings,
         ]);
-        if FeatureFlag::CreatingSharedSessions.is_enabled()
-            && FeatureFlag::HOARemoteControl.is_enabled()
+        if agent_handoff::is_enabled()
+            || (FeatureFlag::CreatingSharedSessions.is_enabled()
+                && FeatureFlag::HOARemoteControl.is_enabled())
         {
             items.push(Self::ShareSession);
         }

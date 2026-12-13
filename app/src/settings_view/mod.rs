@@ -87,7 +87,7 @@ mod billing_and_usage_dispatch;
 mod billing_and_usage_page;
 mod billing_and_usage_page_v2;
 #[cfg(target_os = "macos")]
-mod cli_agent_versions;
+pub(crate) mod cli_agent_versions;
 mod cli_agents_page;
 mod code_editor_review_page;
 mod code_indexing_page;

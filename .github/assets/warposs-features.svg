@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-labelledby="t d">
+  <title id="t">WarpOss feature overview</title>
+  <desc id="d">Six feature cards: local agents, agent switcher, session history, Linear panel, AI stats and iMirror, tab activity indicator.</desc>
+  <rect width="960" height="420" rx="16" fill="#0f1419"/>
+  <rect x="0.5" y="0.5" width="959" height="419" rx="15.5" fill="none" stroke="#2a323c"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <g><rect x="30" y="30" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="50" y="66" font-size="16" font-weight="700" fill="#e6edf3">Local agents</text>
+      <text x="50" y="96" font-size="13" fill="#9aa7b4">Claude Code and Codex in</text>
+      <text x="50" y="116" font-size="13" fill="#9aa7b4">CLI agent mode, with footer,</text>
+      <text x="50" y="136" font-size="13" fill="#9aa7b4">Rich Input, model and effort</text>
+      <text x="50" y="156" font-size="13" fill="#9aa7b4">pickers, Quick AI helper.</text></g>
+    <rect x="335" y="30" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="355" y="66" font-size="16" font-weight="700" fill="#e6edf3">Agent switcher</text>
+      <text x="355" y="96" font-size="13" fill="#9aa7b4">Move one terminal between</text>
+      <text x="355" y="116" font-size="13" fill="#9aa7b4">Claude Code and Codex with a</text>
+      <text x="355" y="136" font-size="13" fill="#9aa7b4">handoff note. Switch back and</text>
+      <text x="355" y="156" font-size="13" fill="#9aa7b4">resume the original session.</text>
+    <rect x="640" y="30" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="660" y="66" font-size="16" font-weight="700" fill="#e6edf3">Session history</text>
+      <text x="660" y="96" font-size="13" fill="#9aa7b4">Every Claude Code and Codex</text>
+      <text x="660" y="116" font-size="13" fill="#9aa7b4">session on the Mac, grouped</text>
+      <text x="660" y="136" font-size="13" fill="#9aa7b4">into Working and Done. Jump,</text>
+      <text x="660" y="156" font-size="13" fill="#9aa7b4">resume, fork, archive, delete.</text>
+    <rect x="30" y="220" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="50" y="256" font-size="16" font-weight="700" fill="#e6edf3">Linear panel</text>
+      <text x="50" y="286" font-size="13" fill="#9aa7b4">One-click Connect Linear.</text>
+      <text x="50" y="306" font-size="13" fill="#9aa7b4">Your assigned issues, filters,</text>
+      <text x="50" y="326" font-size="13" fill="#9aa7b4">search, sorting. Click an issue</text>
+      <text x="50" y="346" font-size="13" fill="#9aa7b4">to insert its ID into the chat.</text>
+    <rect x="335" y="220" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="355" y="256" font-size="16" font-weight="700" fill="#e6edf3">AI stats and iMirror</text>
+      <text x="355" y="286" font-size="13" fill="#9aa7b4">Usage stats from local agent</text>
+      <text x="355" y="306" font-size="13" fill="#9aa7b4">logs. Live iPhone mirror from</text>
+      <text x="355" y="326" font-size="13" fill="#9aa7b4">the iMirror app, with a</text>
+      <text x="355" y="346" font-size="13" fill="#9aa7b4">screenshot-to-chat button.</text>
+    <rect x="640" y="220" width="290" height="170" rx="12" fill="#161d25" stroke="#2f3a46"/>
+      <text x="660" y="256" font-size="16" font-weight="700" fill="#e6edf3">Tab activity</text>
+      <text x="660" y="286" font-size="13" fill="#9aa7b4">A spinner while an agent or a</text>
+      <text x="660" y="306" font-size="13" fill="#9aa7b4">long command is working, and</text>
+      <text x="660" y="326" font-size="13" fill="#9aa7b4">a dot when an agent needs</text>
+      <text x="660" y="346" font-size="13" fill="#9aa7b4">input.</text>
+  </g>
+</svg>

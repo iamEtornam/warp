@@ -96,6 +96,14 @@ pub fn parse_discovery(bytes: &[u8]) -> Result<Discovery, DiscoveryError> {
     })
 }
 
+/// Whether iMirror is present in the system or the user's Applications folder.
+pub fn is_installed() -> bool {
+    let user_apps = dirs::home_dir().map(|home| home.join("Applications"));
+    std::iter::once(PathBuf::from("/Applications"))
+        .chain(user_apps)
+        .any(|dir| dir.join("iMirror.app").is_dir())
+}
+
 fn discovery_path() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join("Library/Application Support/iMirror/embed.json"))
 }

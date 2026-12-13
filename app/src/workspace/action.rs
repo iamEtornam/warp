@@ -389,6 +389,11 @@ pub enum WorkspaceAction {
     /// Shows the user's Linear issues in the right panel, or closes the panel if it already
     /// shows them.
     ToggleLinearPanel,
+    /// Opens the session history popover, or closes it if it is open.
+    ToggleSessionHistory,
+    ToggleSessionHistoryShowArchived,
+    ToggleSessionHistoryIdleInWorking,
+    ToggleSessionHistoryGroupByProject,
     /// Opens the code review panel (right panel) without toggling. If already open,
     /// switches to the target pane's repo. Used by vertical tabs diff stats chip.
     OpenCodeReviewPanel(PaneViewLocator),
@@ -1103,6 +1108,10 @@ impl WorkspaceAction {
             | IMirrorScreenshotToChat
             | ToggleAiStatsPanel
             | ToggleLinearPanel
+            | ToggleSessionHistory
+            | ToggleSessionHistoryShowArchived
+            | ToggleSessionHistoryIdleInWorking
+            | ToggleSessionHistoryGroupByProject
             | OpenCodeReviewPanel(..)
             | ToggleVerticalTabsSettingsPopup
             | SetVerticalTabsDisplayGranularity(_)

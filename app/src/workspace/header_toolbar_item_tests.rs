@@ -151,3 +151,53 @@ fn linear_follows_local_only_flag_on_macos() {
     }
     assert!(HeaderToolbarItemKind::all_items().contains(&HeaderToolbarItemKind::Linear));
 }
+
+#[test]
+fn session_history_follows_local_only_flag_on_macos() {
+    let _flag = FeatureFlag::LocalOnlyNoAccount.override_enabled(true);
+    let expected = cfg!(target_os = "macos");
+    App::test((), |mut app| async move {
+        initialize_settings_for_tests(&mut app);
+        app.read(|ctx| {
+            let item = HeaderToolbarItemKind::SessionHistory;
+            assert_eq!(item.is_supported(ctx), expected);
+            assert_eq!(item.is_available(ctx), expected);
+        });
+    });
+    let right = HeaderToolbarItemKind::default_right();
+    let position = |item| right.iter().position(|kind| *kind == item);
+    if expected {
+        assert_eq!(
+            position(HeaderToolbarItemKind::SessionHistory),
+            position(HeaderToolbarItemKind::NotificationsMailbox).map(|index| index - 1),
+            "session history sits right before notifications"
+        );
+    } else {
+        assert_eq!(position(HeaderToolbarItemKind::SessionHistory), None);
+    }
+    assert!(HeaderToolbarItemKind::all_items().contains(&HeaderToolbarItemKind::SessionHistory));
+}
+
+#[test]
+fn session_history_is_unsupported_without_local_only_flag() {
+    let _flag = FeatureFlag::LocalOnlyNoAccount.override_enabled(false);
+    App::test((), |mut app| async move {
+        initialize_settings_for_tests(&mut app);
+        app.read(|ctx| {
+            assert!(!HeaderToolbarItemKind::SessionHistory.is_supported(ctx));
+            assert!(!HeaderToolbarItemKind::SessionHistory.is_available(ctx));
+        });
+    });
+    assert!(
+        !HeaderToolbarItemKind::default_right().contains(&HeaderToolbarItemKind::SessionHistory)
+    );
+}
+
+#[test]
+fn saved_configs_without_session_history_still_deserialize() {
+    let kinds: Vec<HeaderToolbarItemKind> =
+        serde_json::from_str(r#"["CodeReview","NotificationsMailbox"]"#).unwrap();
+    assert!(!kinds.contains(&HeaderToolbarItemKind::SessionHistory));
+    let item: HeaderToolbarItemKind = serde_json::from_str(r#""SessionHistory""#).unwrap();
+    assert_eq!(item, HeaderToolbarItemKind::SessionHistory);
+}

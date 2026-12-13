@@ -56,7 +56,7 @@ impl ProbeEnv {
         Self { path, home }
     }
 
-    fn resolve(&self, program: &str) -> Option<PathBuf> {
+    pub(super) fn resolve(&self, program: &str) -> Option<PathBuf> {
         resolve_executable_in_path(program, OsStr::new(&self.path)).map(|path| path.into_owned())
     }
 

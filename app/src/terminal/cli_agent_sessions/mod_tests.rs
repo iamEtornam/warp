@@ -312,6 +312,35 @@ fn apply_event_preserves_input_session() {
 }
 
 #[test]
+fn apply_event_keeps_the_latest_transcript_path() {
+    let mut session = blocked_claude_session_with_permission_state();
+    let event_with = |transcript_path: Option<&str>| CLIAgentEvent {
+        source: CLIAgentEventSource::RichPlugin,
+        v: 1,
+        agent: CLIAgent::Claude,
+        event: CLIAgentEventType::Stop,
+        session_id: Some("abc".to_string()),
+        cwd: Some("/tmp/proj".to_string()),
+        project: None,
+        payload: CLIAgentEventPayload {
+            transcript_path: transcript_path.map(str::to_owned),
+            ..Default::default()
+        },
+    };
+
+    session.apply_event(&event_with(Some(
+        "/home/.claude/projects/-tmp-proj/abc.jsonl",
+    )));
+    session.apply_event(&event_with(None));
+
+    assert_eq!(
+        session.session_context.transcript_path.as_deref(),
+        Some("/home/.claude/projects/-tmp-proj/abc.jsonl")
+    );
+    assert_eq!(session.session_context.session_id.as_deref(), Some("abc"));
+}
+
+#[test]
 fn is_remote_returns_true_when_remote_host_is_set() {
     let session = CLIAgentSession {
         agent: CLIAgent::Claude,

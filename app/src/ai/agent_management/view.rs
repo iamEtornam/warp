@@ -3,6 +3,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ai_types::AIConversationId;
+use chrono::Utc;
 use cloud_object_models::NotebookId;
 use fuzzy_match::match_indices_case_insensitive;
 use lazy_static::lazy_static;
@@ -54,6 +55,10 @@ use crate::ai::agent_management::cloud_setup_guide_view::{
 };
 use crate::ai::agent_management::details_action_buttons::{
     ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
+};
+use crate::ai::agent_management::runs_summary::RunsSummary;
+use crate::ai::agent_management::runs_summary_panel::{
+    SUMMARY_MOUSE_STATE_COUNT, render_runs_summary,
 };
 use crate::ai::agent_management::telemetry::{
     AgentManagementTelemetryEvent, ArtifactType, FilterType, OpenedFrom,
@@ -129,6 +134,10 @@ const ENV_DROPDOWN_WIDTH: f32 = 190.;
 const CARD_ROW_SPACING: f32 = 8.;
 const CARD_CONTENT_PADDING: f32 = 12.;
 const CARD_BORDER_RADIUS: f32 = 4.;
+/// Content width at which the runs summary panel appears beside the list.
+const SUMMARY_PANEL_MIN_WIDTH: f32 = 1100.;
+const SUMMARY_PANEL_WIDTH: f32 = 340.;
+const SUMMARY_PANEL_GAP: f32 = 16.;
 const CARD_MARGIN_BOTTOM: f32 = 8.;
 
 const BUTTON_SIZE: f32 = 20.;
@@ -212,6 +221,10 @@ pub struct AgentManagementView {
     details_panel: ViewHandle<ConversationDetailsPanel>,
     /// Currently selected item ID (for rendering details)
     selected_item_id: Option<ManagementCardItemId>,
+
+    /// Aggregates over the entries the list shows; only computed for `LocalOnlyNoAccount`.
+    runs_summary: RunsSummary,
+    summary_mouse_states: Vec<MouseStateHandle>,
 }
 
 /// Enum to track the state of the view, based on what tasks we have visible
@@ -414,6 +427,10 @@ impl AgentManagementView {
             is_agent_type_selector_open: false,
             details_panel,
             selected_item_id: None,
+            runs_summary: RunsSummary::default(),
+            summary_mouse_states: (0..SUMMARY_MOUSE_STATE_COUNT)
+                .map(|_| MouseStateHandle::default())
+                .collect(),
         };
 
         view.update_filter_buttons(ctx);
@@ -997,7 +1014,7 @@ impl AgentManagementView {
         let model = AgentConversationsModel::as_ref(ctx);
         let scope = UserWorkspaces::as_ref(ctx).team_context(&self.view_handle, ctx);
         let search_query = self.search_query.trim().to_lowercase();
-        let cards: Vec<CardData> = model
+        let entries: Vec<AgentConversationEntry> = model
             .get_entries(&self.filters, &scope, ctx)
             .into_iter()
             .filter(|entry| {
@@ -1006,6 +1023,16 @@ impl AgentManagementView {
                 }
                 match_indices_case_insensitive(&entry.display.title, &search_query).is_some()
             })
+            .collect();
+        if FeatureFlag::LocalOnlyNoAccount.is_enabled() {
+            self.runs_summary = RunsSummary::compute(
+                entries.iter().map(|entry| &entry.display),
+                Utc::now(),
+                *chrono::Local::now().offset(),
+            );
+        }
+        let cards: Vec<CardData> = entries
+            .into_iter()
             .map(|entry| {
                 let item_id = entry.id;
                 let copy_link_url = entry
@@ -2190,6 +2217,69 @@ impl AgentManagementView {
         .finish()
     }
 
+    fn render_page_content(&self, app: &AppContext) -> Box<dyn Element> {
+        let view_state = self.get_view_state(app);
+        let show_summary = FeatureFlag::LocalOnlyNoAccount.is_enabled()
+            && matches!(view_state, ViewState::HasTasks)
+            && self.selected_item_id.is_none();
+        let list_column = self.render_header_and_list(app);
+        if !show_summary {
+            return list_column;
+        }
+
+        let appearance = Appearance::as_ref(app);
+        let threshold = SUMMARY_PANEL_MIN_WIDTH * appearance.monospace_ui_scalar();
+        let summary_panel = ConstrainedBox::new(render_runs_summary(
+            &self.runs_summary,
+            &self.summary_mouse_states,
+            appearance,
+        ))
+        .with_width(SUMMARY_PANEL_WIDTH)
+        .finish();
+        let wide = Flex::row()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_spacing(SUMMARY_PANEL_GAP)
+            .with_child(Expanded::new(1., self.render_header_and_list(app)).finish())
+            .with_child(
+                Container::new(summary_panel)
+                    .with_margin_top(FILTER_ROW_VERTICAL_MARGIN)
+                    .finish(),
+            )
+            .finish();
+
+        SizeConstraintSwitch::new(
+            wide,
+            vec![(
+                SizeConstraintCondition::WidthLessThan(threshold),
+                list_column,
+            )],
+        )
+        .finish()
+    }
+
+    fn render_header_and_list(&self, app: &AppContext) -> Box<dyn Element> {
+        let main_content = match self.get_view_state(app) {
+            ViewState::Loading => self.render_loading_state(app),
+            ViewState::SetupGuide { .. } => ChildView::new(&self.cloud_setup_guide_view).finish(),
+            ViewState::NoFilterMatches => self.render_no_results_view(app),
+            ViewState::HasTasks => self.render_default_scroll_view(app),
+        };
+
+        Flex::column()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_child(self.render_header(app))
+            .with_child(
+                Shrinkable::new(
+                    1.,
+                    Container::new(main_content).with_margin_top(12.).finish(),
+                )
+                .finish(),
+            )
+            .finish()
+    }
+
     fn render_default_scroll_view(&self, app: &AppContext) -> Box<dyn Element> {
         let theme = Appearance::as_ref(app).theme();
         let axis_config = SingleAxisConfig::Manual {
@@ -2224,25 +2314,7 @@ impl View for AgentManagementView {
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let main_content = match self.get_view_state(app) {
-            ViewState::Loading => self.render_loading_state(app),
-            ViewState::SetupGuide { .. } => ChildView::new(&self.cloud_setup_guide_view).finish(),
-            ViewState::NoFilterMatches => self.render_no_results_view(app),
-            ViewState::HasTasks => self.render_default_scroll_view(app),
-        };
-
-        let content = Flex::column()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(self.render_header(app))
-            .with_child(
-                Shrinkable::new(
-                    1.,
-                    Container::new(main_content).with_margin_top(12.).finish(),
-                )
-                .finish(),
-            )
-            .finish();
+        let content = self.render_page_content(app);
 
         let centered = Align::new(content).top_center().finish();
 

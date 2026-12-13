@@ -22,6 +22,8 @@ pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
 pub(crate) mod orchestration_launch_modal;
 pub(crate) mod right_panel;
+#[cfg(target_os = "macos")]
+pub(crate) mod session_history;
 mod startup_directory;
 mod tab_grouping;
 #[cfg(test)]
@@ -550,6 +552,8 @@ use crate::workspace::view::orchestration_launch_modal::{
     OrchestrationLaunchModal, OrchestrationLaunchModalEvent,
 };
 use crate::workspace::view::right_panel::{RightPanelEvent, RightPanelMode, RightPanelView};
+use crate::workspace::view::session_history::model::SessionHistoryModel;
+use crate::workspace::view::session_history::{SessionHistoryView, SessionHistoryViewEvent};
 use crate::workspace::{ForkFromExchange, ForkedConversationDestination};
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
@@ -683,6 +687,7 @@ pub const TOGGLE_COMMAND_PALETTE_KEYBINDING_NAME: &str = "workspace:toggle_comma
 
 const USER_AVATAR_BUTTON_POSITION_ID: &str = "workspace:user_avatar_button";
 const NOTIFICATIONS_MAILBOX_POSITION_ID: &str = "workspace:notifications_mailbox";
+const SESSION_HISTORY_POSITION_ID: &str = "workspace:session_history";
 pub(crate) const JUMP_TO_LATEST_TOAST_BINDING_NAME: &str = "workspace:jump_to_latest_toast";
 pub(crate) const TOGGLE_NOTIFICATION_MAILBOX_BINDING_NAME: &str =
     "workspace:toggle_notification_mailbox";
@@ -694,6 +699,7 @@ pub(crate) const TOGGLE_RIGHT_PANEL_BINDING_NAME: &str = "workspace:toggle_right
 pub(crate) const TOGGLE_IMIRROR_PANEL_BINDING_NAME: &str = "workspace:toggle_imirror_panel";
 pub(crate) const TOGGLE_AI_STATS_PANEL_BINDING_NAME: &str = "workspace:toggle_ai_stats_panel";
 pub(crate) const TOGGLE_LINEAR_PANEL_BINDING_NAME: &str = "workspace:toggle_linear_panel";
+pub(crate) const TOGGLE_SESSION_HISTORY_BINDING_NAME: &str = "workspace:toggle_session_history";
 pub(crate) const TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME: &str =
     "workspace:toggle_vertical_tabs_panel";
 pub(crate) const OPEN_GLOBAL_SEARCH_BINDING_NAME: &str = "workspace:open_global_search";
@@ -1211,6 +1217,7 @@ pub struct Workspace {
     working_directories_model: ModelHandle<pane_group::WorkingDirectoriesModel>,
     agent_management_view: ViewHandle<AgentManagementView>,
     notification_mailbox_view: Option<ViewHandle<NotificationMailboxView>>,
+    session_history_view: Option<ViewHandle<SessionHistoryView>>,
     notification_toast_stack: Option<ViewHandle<AgentNotificationToastStack>>,
     lightbox_view: Option<ViewHandle<LightboxView>>,
     hoa_onboarding_flow: Option<ViewHandle<HoaOnboardingFlow>>,
@@ -3202,6 +3209,16 @@ impl Workspace {
             None
         };
 
+        let session_history_view = (HeaderToolbarItemKind::is_session_history_supported()
+            && ctx.has_singleton_model::<SessionHistoryModel>())
+        .then(|| {
+            let view = ctx.add_typed_action_view(SessionHistoryView::new);
+            ctx.subscribe_to_view(&view, |me, _, event, ctx| {
+                me.handle_session_history_event(event, ctx);
+            });
+            view
+        });
+
         let notification_toast_stack = if FeatureFlag::HOANotifications.is_enabled() {
             Some(ctx.add_typed_action_view(AgentNotificationToastStack::new))
         } else {
@@ -3585,6 +3602,7 @@ impl Workspace {
             enable_auto_reload_modal,
             agent_management_view,
             notification_mailbox_view,
+            session_history_view,
             notification_toast_stack,
             codex_modal,
             cloud_agent_capacity_modal,
@@ -3924,7 +3942,10 @@ impl Workspace {
             | TabSettingsChangedEvent::VerticalTabsShowPrLink { .. }
             | TabSettingsChangedEvent::VerticalTabsShowDiffStats { .. }
             | TabSettingsChangedEvent::HideTitleBarSearchBarInVerticalTabs { .. }
-            | TabSettingsChangedEvent::ShowTabActivityIndicator { .. } => {
+            | TabSettingsChangedEvent::ShowTabActivityIndicator { .. }
+            | TabSettingsChangedEvent::SessionHistoryShowArchived { .. }
+            | TabSettingsChangedEvent::SessionHistoryIdleInWorking { .. }
+            | TabSettingsChangedEvent::SessionHistoryGroupByProject { .. } => {
                 ctx.notify();
             }
             TabSettingsChangedEvent::VerticalTabsShowDetailsOnHover { .. } => {
@@ -8980,6 +9001,60 @@ impl Workspace {
         let cd_command = format!("cd {}", shell_words::quote(path_str));
         input_handle.update(ctx, |input_view, ctx| {
             input_view.replace_buffer_content(&cd_command, ctx);
+        });
+    }
+
+    fn set_session_history_open(&mut self, open: bool, ctx: &mut ViewContext<Self>) {
+        let Some(view) = self.session_history_view.clone() else {
+            return;
+        };
+        if self.current_workspace_state.is_session_history_open == open {
+            return;
+        }
+        self.current_workspace_state.is_session_history_open = open;
+        SessionHistoryModel::handle(ctx).update(ctx, |model, ctx| {
+            model.set_popover_open(open, ctx);
+        });
+        if open {
+            view.update(ctx, |view, ctx| view.reset_for_open(ctx));
+            ctx.focus(&view);
+        } else {
+            self.focus_active_tab(ctx);
+        }
+        ctx.notify();
+    }
+
+    fn handle_session_history_event(
+        &mut self,
+        event: &SessionHistoryViewEvent,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        match event {
+            SessionHistoryViewEvent::Close => self.set_session_history_open(false, ctx),
+            SessionHistoryViewEvent::FocusPane(terminal_view_id) => {
+                self.set_session_history_open(false, ctx);
+                if !self.focus_terminal_view_locally(*terminal_view_id, ctx) {
+                    self.show_session_history_toast("That session is no longer open", ctx);
+                }
+            }
+            SessionHistoryViewEvent::OpenInNewTab { cwd, command } => {
+                self.set_session_history_open(false, ctx);
+                self.open_directory_in_new_tab(cwd.clone(), ctx);
+                if let Some(terminal) = self.active_session_view(ctx) {
+                    terminal.update(ctx, |terminal, ctx| {
+                        terminal.execute_command_or_set_pending(command, ctx);
+                    });
+                }
+            }
+            SessionHistoryViewEvent::Toast(message) => {
+                self.show_session_history_toast(message, ctx);
+            }
+        }
+    }
+
+    fn show_session_history_toast(&mut self, message: &str, ctx: &mut ViewContext<Self>) {
+        self.toast_stack.update(ctx, |toast_stack, ctx| {
+            toast_stack.add_ephemeral_toast(DismissibleToast::error(message.to_owned()), ctx);
         });
     }
 
@@ -21268,14 +21343,51 @@ impl Workspace {
     }
 
     fn render_imirror_button(&self, appearance: &Appearance, ctx: &AppContext) -> Box<dyn Element> {
+        let installed = imirror::is_installed();
         let icon = Image::new(
             AssetSource::Bundled {
                 path: "bundled/png/imirror.png",
             },
             CacheOption::BySize,
         )
+        .with_opacity(if installed { 1. } else { 0.35 })
         .finish();
-        self.render_mode_panel_button(RightPanelMode::IMirror, icon, appearance, ctx)
+        if installed {
+            self.render_mode_panel_button(RightPanelMode::IMirror, icon, appearance, ctx)
+        } else {
+            self.render_unavailable_panel_button(icon, "iMirror is not installed", appearance)
+        }
+    }
+
+    /// A dimmed, non-clickable toolbar button whose tooltip says why it is unavailable.
+    fn render_unavailable_panel_button(
+        &self,
+        icon: Box<dyn Element>,
+        reason: &str,
+        appearance: &Appearance,
+    ) -> Box<dyn Element> {
+        let icon = ConstrainedBox::new(icon)
+            .with_width(16.)
+            .with_height(16.)
+            .finish();
+        let styles = UiComponentStyles {
+            height: Some(24.),
+            border_radius: Some(CornerRadius::with_all(Radius::Pixels(4.))),
+            border_width: Some(0.),
+            padding: Some(Coords::uniform(4.)),
+            ..Default::default()
+        };
+        let hoverable = Button::new(
+            self.mouse_states.imirror_icon.clone(),
+            styles,
+            Some(styles),
+            Some(styles),
+            None,
+        )
+        .with_custom_label(icon)
+        .with_tooltip(self.render_tab_bar_icon_button_tooltip(appearance, reason.to_string(), None))
+        .build();
+        Container::new(Align::new(hoverable.finish()).finish()).finish()
     }
 
     fn render_ai_stats_button(
@@ -21865,6 +21977,9 @@ impl Workspace {
             HeaderToolbarItemKind::IMirror => self.render_imirror_button(appearance, ctx),
             HeaderToolbarItemKind::AiStats => self.render_ai_stats_button(appearance, ctx),
             HeaderToolbarItemKind::Linear => self.render_linear_button(appearance, ctx),
+            HeaderToolbarItemKind::SessionHistory => {
+                self.render_session_history_button(appearance, ctx)
+            }
         };
         Some(
             Container::new(
@@ -21880,6 +21995,30 @@ impl Workspace {
             .with_margin_left(TAB_BAR_ICON_PADDING)
             .finish(),
         )
+    }
+
+    fn render_session_history_button(
+        &self,
+        appearance: &Appearance,
+        ctx: &AppContext,
+    ) -> Box<dyn Element> {
+        let button = self
+            .render_tab_bar_icon_button(
+                appearance,
+                icons::Icon::Eye,
+                &self.mouse_states.session_history_icon,
+                WorkspaceAction::ToggleSessionHistory,
+                "Sessions".to_string(),
+                keybinding_name_to_display_string(TOGGLE_SESSION_HISTORY_BINDING_NAME, ctx),
+                self.current_workspace_state.is_session_history_open,
+                false,
+            )
+            .finish();
+        SavePosition::new(
+            Container::new(Align::new(button).finish()).finish(),
+            SESSION_HISTORY_POSITION_ID,
+        )
+        .finish()
     }
 
     /// Renders the notifications mailbox button (extracted for reuse from
@@ -23483,7 +23622,8 @@ impl Workspace {
             | HeaderToolbarItemKind::NotificationsMailbox
             | HeaderToolbarItemKind::IMirror
             | HeaderToolbarItemKind::AiStats
-            | HeaderToolbarItemKind::Linear => None,
+            | HeaderToolbarItemKind::Linear
+            | HeaderToolbarItemKind::SessionHistory => None,
         }
     }
 
@@ -25336,6 +25476,36 @@ impl TypedActionView for Workspace {
             ToggleIMirrorPanel => self.toggle_mode_panel(RightPanelMode::IMirror, ctx),
             ToggleAiStatsPanel => self.toggle_mode_panel(RightPanelMode::AiStats, ctx),
             ToggleLinearPanel => self.toggle_mode_panel(RightPanelMode::Linear, ctx),
+            ToggleSessionHistory => {
+                let opening = !self.current_workspace_state.is_session_history_open;
+                self.set_session_history_open(opening, ctx);
+            }
+            ToggleSessionHistoryShowArchived => {
+                TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    let value = !*settings.session_history_show_archived.value();
+                    report_if_error!(settings.session_history_show_archived.set_value(value, ctx));
+                });
+            }
+            ToggleSessionHistoryIdleInWorking => {
+                TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    let value = !*settings.session_history_idle_in_working.value();
+                    report_if_error!(
+                        settings
+                            .session_history_idle_in_working
+                            .set_value(value, ctx)
+                    );
+                });
+            }
+            ToggleSessionHistoryGroupByProject => {
+                TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    let value = !*settings.session_history_group_by_project.value();
+                    report_if_error!(
+                        settings
+                            .session_history_group_by_project
+                            .set_value(value, ctx)
+                    );
+                });
+            }
             IMirrorScreenshotToChat => self.capture_imirror_screenshot(ctx),
             #[cfg(feature = "local_fs")]
             OpenCodeReviewPanel(locator) => {
@@ -28314,6 +28484,30 @@ impl View for Workspace {
                     PositionedElementOffsetBounds::WindowByPosition,
                     PositionedElementAnchor::BottomRight,
                     ChildAnchor::TopRight,
+                ),
+            );
+        }
+
+        if self.current_workspace_state.is_session_history_open
+            && let Some(view) = &self.session_history_view
+        {
+            let on_left = TabSettings::as_ref(app)
+                .header_toolbar_chip_selection
+                .left_items()
+                .contains(&HeaderToolbarItemKind::SessionHistory);
+            let (anchor, child_anchor) = if on_left {
+                (PositionedElementAnchor::BottomLeft, ChildAnchor::TopLeft)
+            } else {
+                (PositionedElementAnchor::BottomRight, ChildAnchor::TopRight)
+            };
+            stack.add_positioned_overlay_child(
+                ChildView::new(view).finish(),
+                OffsetPositioning::offset_from_save_position_element(
+                    SESSION_HISTORY_POSITION_ID,
+                    Vector2F::zero(),
+                    PositionedElementOffsetBounds::WindowByPosition,
+                    anchor,
+                    child_anchor,
                 ),
             );
         }
